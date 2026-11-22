@@ -53,7 +53,7 @@ def test_degradation_excludes_pe_when_net_income_negative(base):
     pe = next(m for m in degraded if m.key == "comps_pe")
     assert not pe.available
     summary = summarize(degraded, base["summary_current_price"])
-    assert "pe" not in summary.used_models
+    assert "comps_pe" not in summary.used_models
     manual = sum(m.price * m.weight for m in degraded if m.available) / sum(
         m.weight for m in degraded if m.available
     )
@@ -65,7 +65,7 @@ def test_degradation_excludes_ev_ebitda_when_ebitda_negative(base):
     degraded = apply_degradation(_models(base), ebitda=-1.0)
     assert not next(m for m in degraded if m.key == "comps_ev_ebitda").available
     summary = summarize(degraded, base["summary_current_price"])
-    assert "ev_ebitda" not in summary.used_models
+    assert "comps_ev_ebitda" not in summary.used_models
 
 
 def test_degradation_excludes_sotp_when_no_segments(base):

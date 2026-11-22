@@ -45,10 +45,6 @@ def test_fetch_with_fallback_all_fail():
     assert "exploding" in str(excinfo.value)
 
 
-def test_detect_unit_scale_removed():
-    pass
-
-
 def test_akshare_long_frame_to_series_orders_oldest_first():
     df = pd.DataFrame({
         "REPORT_DATE": ["2025-12-31", "2024-12-31", "2025-12-31", "2024-12-31"],
