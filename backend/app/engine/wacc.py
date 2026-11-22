@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from .errors import InvalidAssumptionError
+
 
 @dataclass
 class WACCInputs:
@@ -10,6 +12,7 @@ class WACCInputs:
     kd: float = 0.035
     tax_rate: float = 0.23
     weight_equity: float = 0.98
+    country_risk_premium: float = 0.0
 
 
 @dataclass
@@ -22,8 +25,12 @@ class WACCResult:
 
 
 def compute_wacc(inp: WACCInputs) -> WACCResult:
-    ke = inp.rf + inp.beta * inp.erp + inp.size_premium
-    kd_after = inp.kd * (1 - inp.tax_rate)
+    if not 0.0 <= inp.weight_equity <= 1.0:
+        raise InvalidAssumptionError("weight_equity must be in [0, 1]")
+    if not 0.0 <= inp.tax_rate < 1.0:
+        raise InvalidAssumptionError("tax_rate must be in [0, 1)")
+    ke = inp.rf + inp.beta * inp.erp + inp.country_risk_premium + inp.size_premium
+    kd_after = inp.kd * (1.0 - inp.tax_rate)
     we = inp.weight_equity
     wd = 1.0 - we
     wacc = ke * we + kd_after * wd

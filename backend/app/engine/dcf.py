@@ -25,13 +25,24 @@ class DCFResult:
     exit: DCFScenario
 
 
-def _discount_factors(wacc: float, n: int = YEARS) -> list:
-    return [1.0 / (1.0 + wacc) ** t for t in range(1, n + 1)]
-
-
-def _bridge(ev: float, cash: float, debt: float, minority_interest: float, shares: float):
+def ev_to_equity(
+    ev: float,
+    cash: float,
+    debt: float,
+    minority_interest: float = 0.0,
+    shares: float = 1.0,
+) -> tuple[float, float]:
+    """统一 EV → 股权价值 → 每股价值过桥函数（DCF / Comps / SOTP 共用）。"""
+    if shares is None or shares <= 0:
+        raise InvalidAssumptionError("shares must be positive")
     equity = ev + cash - debt - minority_interest
     return equity, equity / shares
+
+
+def _discount_factors(wacc: float, n: int = YEARS) -> list:
+    if wacc <= -1.0:
+        raise InvalidAssumptionError("WACC must be greater than -100%")
+    return [1.0 / (1.0 + wacc) ** t for t in range(1, n + 1)]
 
 
 def run_dcf(
@@ -49,6 +60,9 @@ def run_dcf(
         raise InvalidAssumptionError(f"ufcf must contain exactly {YEARS} yearly values")
     if wacc <= g:
         raise InvalidAssumptionError("perpetual growth g must be lower than WACC")
+    if shares is None or shares <= 0:
+        raise InvalidAssumptionError("shares must be positive")
+
     factors = _discount_factors(wacc)
     pvs = [cf * f for cf, f in zip(ufcf, factors)]
     pv_total = sum(pvs)
@@ -57,12 +71,12 @@ def run_dcf(
     tv_gordon = ufcf_next / (wacc - g)
     pv_tv_gordon = tv_gordon * factors[-1]
     ev_gordon = pv_total + pv_tv_gordon
-    eq_gordon, price_gordon = _bridge(ev_gordon, cash, debt, minority_interest, shares)
+    eq_gordon, price_gordon = ev_to_equity(ev_gordon, cash, debt, minority_interest, shares)
 
     tv_exit = ebitda_terminal * exit_multiple
     pv_tv_exit = tv_exit * factors[-1]
     ev_exit = pv_total + pv_tv_exit
-    eq_exit, price_exit = _bridge(ev_exit, cash, debt, minority_interest, shares)
+    eq_exit, price_exit = ev_to_equity(ev_exit, cash, debt, minority_interest, shares)
 
     return DCFResult(
         discount_factors=factors,
@@ -82,10 +96,15 @@ def dcf_sensitivity(
     minority_interest: float = 0.0,
     shares: float = 1.0,
 ) -> list:
+    if shares is None or shares <= 0:
+        raise InvalidAssumptionError("shares must be positive")
     matrix = []
     for w in wacc_list:
         row = []
         for g in g_list:
+            if w <= g or w <= -1.0:
+                row.append(None)
+                continue
             res = run_dcf(ufcf, w, g, 1.0, 0.0, cash, debt, minority_interest, shares)
             row.append(res.gordon.implied_price)
         matrix.append(row)

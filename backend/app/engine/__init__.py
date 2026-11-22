@@ -7,15 +7,16 @@ from .comps import (
     PeerMultiples,
     TargetFinancials,
     comps_valuation,
+    filter_valid_multiples,
     percentile,
     peer_multiples,
     stats,
 )
-from .dcf import DCFResult, DCFScenario, dcf_sensitivity, run_dcf
+from .dcf import DCFResult, DCFScenario, dcf_sensitivity, ev_to_equity, run_dcf
 from .errors import EngineError, InvalidAssumptionError, NoValuationError
 from .forecast import ForecastAssumptions, ForecastResult, run_forecast
 from .sotp import SOTPResult, SOTPScenario, Segment, sotp_sensitivity, sotp_valuation
-from .summary import ModelOutput, ValuationSummary, apply_degradation, rate_upside, summarize
+from .summary import ModelOutput, UNRATED_LABEL, ValuationSummary, apply_degradation, rate_upside, summarize
 from .wacc import WACCInputs, WACCResult, compute_wacc
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "generate_forecast_assumptions",
     "DCFResult",
     "DCFScenario",
+    "ev_to_equity",
     "run_dcf",
     "dcf_sensitivity",
     "Peer",
@@ -40,6 +42,7 @@ __all__ = [
     "CompsMethod",
     "CompsResult",
     "peer_multiples",
+    "filter_valid_multiples",
     "percentile",
     "stats",
     "comps_valuation",
@@ -49,6 +52,7 @@ __all__ = [
     "sotp_valuation",
     "sotp_sensitivity",
     "ModelOutput",
+    "UNRATED_LABEL",
     "ValuationSummary",
     "apply_degradation",
     "rate_upside",
