@@ -1,5 +1,5 @@
 :root {
-  /* Light Theme (Default) */
+  /* Light Theme (Default) + 安全默认强调色兜底 */
   --bg-0: #f8fafc;
   --bg-1: #ffffff;
   --bg-2: #f1f5f9;
@@ -10,6 +10,12 @@
   --text-1: #334155;
   --text-2: #64748b;
   --text-3: #94a3b8;
+  --accent: #0d9488;
+  --accent-dim: rgba(13, 148, 136, 0.12);
+  --teal: #0d9488;
+  --blue: #2563eb;
+  --purple: #7c3aed;
+  --rose: #e11d48;
   --warn: #f59e0b;
   --danger: #ef4444;
   --good: #10b981;
@@ -30,6 +36,8 @@
   --text-1: #e2e8f0;
   --text-2: #94a3b8;
   --text-3: #64748b;
+  --accent: #2dd4bf;
+  --accent-dim: rgba(45, 212, 191, 0.14);
   --warn: #fbbf24;
   --danger: #f87171;
   --good: #4ade80;
@@ -67,6 +75,15 @@ html, body, #app {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+
+/* 长表容器统一可滚动且支持垂直拖拽调高（PRD FR-U / M4 门禁） */
+.table-scroll {
+  overflow: auto;
+  resize: vertical;
+  min-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
 
 .card {
   background: var(--bg-1);

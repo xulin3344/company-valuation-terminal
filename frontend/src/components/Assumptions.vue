@@ -3,19 +3,24 @@
     <div class="page-header">
       <div class="title-wrap">
         <h2 class="page-title">估值模型核心假设参数</h2>
-        <div class="page-sub">实时修改任何参数将触发后台秒级快速重算，并同步更新所有估值模型</div>
+        <div class="page-sub">修改任何参数 80ms 内自动重算全模型（支持明细毛利费用驱动与直接 EBIT 利润率双模式切换）</div>
       </div>
       <div class="header-badges">
         <div class="preset-group">
-          <span class="preset-label">情境模板:</span>
-          <button class="btn btn-xs" @click="applyPreset('bull')">🚀 乐观 (Bull)</button>
-          <button class="btn btn-xs" @click="applyPreset('base')">⚖️ 基准 (Base)</button>
-          <button class="btn btn-xs" @click="applyPreset('bear')">🛡️ 保守 (Bear)</button>
+          <span class="preset-label">全局情境:</span>
+          <button class="btn btn-xs" :class="{ 'btn-primary': state.scenario === 'bull' }" @click="applyGlobalScenario('bull')">🚀 乐观 (Bull)</button>
+          <button class="btn btn-xs" :class="{ 'btn-primary': state.scenario === 'base' }" @click="applyGlobalScenario('base')">⚖️ 基准 (Base)</button>
+          <button class="btn btn-xs" :class="{ 'btn-primary': state.scenario === 'bear' }" @click="applyGlobalScenario('bear')">🛡️ 保守 (Bear)</button>
         </div>
         <span class="recalc-pill" v-if="state.recalcTime">
-          ⚡ 重算耗时 {{ state.recalcTime.toFixed(0) }}ms
+          ⚡ 重算 {{ state.recalcTime.toFixed(0) }}ms
         </span>
       </div>
+    </div>
+
+    <!-- 前端即时范围校验提示（提前拦截 g >= WACC 等发散组合） -->
+    <div v-if="validationWarning" class="warn-banner">
+      ⚠ {{ validationWarning }}
     </div>
 
     <!-- WACC 与 核心折现参数 -->
@@ -23,12 +28,15 @@
       <div class="card">
         <div class="card-header-clean">
           <div class="card-title">WACC 加权平均资本成本参数</div>
-          <span class="card-hint">CAPM 资本资产定价模型</span>
+          <span class="card-hint">Ke = Rf + β×ERP + CRP + 规模溢价</span>
         </div>
         <div class="param-grid">
           <label v-for="f in waccFields" :key="f.key" class="param-box">
-            <span class="param-label">{{ f.label }}</span>
-            <input class="field mono" type="number" step="0.005" v-model.number="wacc[f.key]" @input="recalc" />
+            <span class="param-label">
+              {{ f.label }}
+              <span v-if="f.isPct" class="pct-pill">{{ pct(wacc[f.key], 2) }}</span>
+            </span>
+            <input class="field mono" type="number" :step="f.step || 0.005" v-model.number="wacc[f.key]" @input="onWaccInput(f.key)" />
             <span class="param-hint">{{ f.hint }}</span>
           </label>
         </div>
@@ -53,33 +61,33 @@
       <div class="card">
         <div class="card-header-clean">
           <div class="card-title">DCF 终值与长期稳态假设</div>
-          <span class="card-hint">Gordon 永续模型 & 退出乘数</span>
+          <span class="card-hint">Gordon 永续模型 & Exit 退出乘数</span>
         </div>
         <div class="param-grid">
           <label class="param-box">
-            <span class="param-label">永续增长率 g (Perpetual Growth)</span>
-            <input class="field mono" type="number" step="0.005" v-model.number="dcf.g" @input="recalc" />
-            <span class="param-hint">通常取 GDP 长期预期 (2% ~ 3.5%)</span>
+            <span class="param-label">永续增长率 g <span class="pct-pill">{{ pct(dcf.g, 2) }}</span></span>
+            <input class="field mono" type="number" step="0.002" v-model.number="dcf.g" @input="recalc" />
+            <span class="param-hint">必须严格小于 WACC（通常 2% ~ 3.5%）</span>
           </label>
           <label class="param-box">
-            <span class="param-label">退出乘数 (Exit Multiple EV/EBITDA)</span>
+            <span class="param-label">退出乘数 (Exit EV/EBITDA)</span>
             <input class="field mono" type="number" step="0.5" v-model.number="dcf.exit_multiple" @input="recalc" />
-            <span class="param-hint">第 5 年末企业价值/EBITDA 乘数</span>
+            <span class="param-hint">默认取可比中位数，可按行业周期微调</span>
           </label>
           <label class="param-box">
-            <span class="param-label">预测基准期营业收入 (百万)</span>
+            <span class="param-label">预测基准期营业收入 (百万 {{ currencyCode }})</span>
             <input class="field mono" type="number" v-model.number="forecast.base_revenue" @input="recalc" />
             <span class="param-hint">起始推演的最新完整年度营收</span>
           </label>
           <label class="param-box">
-            <span class="param-label">所得税率 (Effective Tax Rate)</span>
-            <input class="field mono" type="number" step="0.01" v-model.number="forecast.tax_rate" @input="recalc" />
-            <span class="param-hint">法定或实际有效综合所得税率</span>
+            <span class="param-label">有效所得税率 (与 WACC 同步) <span class="pct-pill">{{ pct(forecast.tax_rate, 1) }}</span></span>
+            <input class="field mono" type="number" step="0.01" v-model.number="forecast.tax_rate" @input="onForecastTaxInput" />
+            <span class="param-hint">历史有效税率 / 法定税率（支持 0%~99%）</span>
           </label>
           <label class="param-box full-span">
-            <span class="param-label">营运资金增量比率 (NWC % of ΔRevenue)</span>
+            <span class="param-label">营运资金增量比率 (ΔNWC % of ΔRev) <span class="pct-pill">{{ pct(forecast.nwc_pct_of_rev_delta, 1) }}</span></span>
             <input class="field mono" type="number" step="0.01" v-model.number="forecast.nwc_pct_of_rev_delta" @input="recalc" />
-            <span class="param-hint">每增加 1 元营收所需占用的净营运资金比率</span>
+            <span class="param-hint">每增加 1 单位营收所需占用的净营运资金比率</span>
           </label>
         </div>
       </div>
@@ -88,31 +96,44 @@
     <!-- 5年详细财务预测矩阵 -->
     <div class="card" style="margin-top:20px">
       <div class="card-header-clean">
-        <div class="card-title">未来 5 年财务明细假设预测 (Forecast Schedule)</div>
-        <span class="card-hint">可直接双击或点击单元格进行修改</span>
+        <div>
+          <div class="card-title">未来 5 年财务明细假设预测 (Forecast Schedule)</div>
+          <div class="driver-hint">
+            当前 EBIT 驱动模式：
+            <b class="accent">{{ useDirectEbit ? '直接 EBIT 利润率模式' : '自底向上明细模式 (毛利 - 销售 - 管理 - 其他费用)' }}</b>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="btn btn-xs" @click="toggleEbitDriver">
+            {{ useDirectEbit ? '切换为毛利/费用明细驱动' : '切换为直接 EBIT 利润率驱动' }}
+          </button>
+        </div>
       </div>
-      <div class="table-scroll">
+      <div class="table-scroll" style="height:340px">
         <table class="data-table">
           <thead>
             <tr>
-              <th style="min-width:180px">核心预测驱动因子</th>
+              <th style="min-width:210px">核心预测驱动因子</th>
               <th v-for="i in 5" :key="i">Year {{ i }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in forecastRows" :key="row.key">
+            <tr v-for="row in visibleForecastRows" :key="row.key" :class="{ 'muted-row': row.muted }">
               <td class="font-semibold">
                 {{ row.label }}
-                <span class="row-hint">({{ row.unit }})</span>
+                <span class="row-hint">{{ row.muted ? '(参考展示)' : '(小数)' }}</span>
               </td>
               <td v-for="i in 5" :key="i">
-                <input
-                  class="field table-input mono"
-                  type="number"
-                  step="0.01"
-                  v-model.number="forecast[row.key][i-1]"
-                  @input="recalc"
-                />
+                <div class="cell-input-wrap">
+                  <input
+                    class="field table-input mono"
+                    type="number"
+                    step="0.01"
+                    v-model.number="forecast[row.key][i - 1]"
+                    @input="onForecastCellEdit(row.key)"
+                  />
+                  <span class="cell-pct">{{ pct(forecast[row.key]?.[i - 1], 1) }}</span>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -120,7 +141,7 @@
       </div>
     </div>
 
-    <!-- SOTP 分部加总快捷配置与状态卡片 -->
+    <!-- SOTP 分部加总快捷入口 -->
     <div class="card" style="margin-top:20px">
       <div class="card-header-clean">
         <div class="card-title">🧩 SOTP 分部加总参数 (Sum of the Parts)</div>
@@ -133,13 +154,13 @@
               {{ sotpSegmentCount > 0 ? `已激活: ${sotpSegmentCount} 个业务分部` : '暂未配置业务分部 (处于自降级状态)' }}
             </span>
             <span class="sotp-price-metric" v-if="state.result?.sotp?.base?.implied_price">
-              基准估值中枢: <b class="mono accent">¥{{ state.result.sotp.base.implied_price.toFixed(2) }}</b>
+              基准估值中枢: <b class="mono accent">{{ sym }}{{ state.result.sotp.base.implied_price.toFixed(2) }}</b>
             </span>
           </div>
           <span class="sotp-desc">
-            {{ sotpSegmentCount > 0 
-              ? '当前标的已通过投行分部模型拆解估值，可在 SOTP 工作台随时编辑分部参数并实时重算。'
-              : '针对小米、腾讯、美团、阿里等多元化集团，可前往 SOTP 工作台一键套用标准分部模板并参与加权汇总。' }}
+            {{ sotpSegmentCount > 0
+              ? '当前标的已通过分部模型拆解估值，可前往 SOTP 工作台调整分部 EBIT、倍数与过桥参数。'
+              : '可前往 SOTP 工作台套用行业/集团预设模板或手动新增自定义业务分部。' }}
           </span>
         </div>
         <button class="btn btn-sm btn-primary" @click="emit('navigate', 'sotp')">
@@ -152,181 +173,228 @@
 
 <script setup>
 import { reactive, watch, computed } from 'vue'
-import { state, scheduleRecalculate } from '../store.js'
+import { state, scheduleRecalculate, applyGlobalScenario, activeCurrency, activeCurrencySymbol } from '../store.js'
 import { formatPercent } from '../utils/financials.js'
 
 const emit = defineEmits(['navigate'])
+const currencyCode = computed(() => activeCurrency())
+const sym = computed(() => activeCurrencySymbol())
 
-const sotpSegmentCount = computed(() => {
-  return state.assumptions?.sotp?.segments?.length || state.result?.sotp?.contributions?.length || 0
-})
+const sotpSegmentCount = computed(() => state.assumptions?.sotp?.segments?.length || 0)
 
 const waccFields = [
-  { key: 'rf', label: '无风险利率 (Rf)', hint: '通常取10年期国债收益率' },
-  { key: 'beta', label: '股票 Beta 系数 (β)', hint: '相对大盘波动敏感度' },
-  { key: 'erp', label: '股权风险溢价 (ERP)', hint: '市场超额回报预期 (5%~7%)' },
-  { key: 'kd', label: '债务融资成本 (Kd)', hint: '银行贷款或发债综合利率' },
-  { key: 'weight_equity', label: '股权资本权重 (We)', hint: '股权资本在总资本结构占比' },
-  { key: 'tax_rate', label: '利息抵税税率 (t)', hint: '用于计算税后债务成本' },
+  { key: 'rf', label: '无风险利率 (Rf)', hint: '10年期国债收益率', isPct: true, step: 0.002 },
+  { key: 'beta', label: '股票 Beta (β)', hint: '相对基准波动敏感度', isPct: false, step: 0.05 },
+  { key: 'erp', label: '股权风险溢价 (ERP)', hint: '成熟市场基准溢价', isPct: true, step: 0.002 },
+  { key: 'country_risk_premium', label: '国家风险溢价 (CRP)', hint: '跨市场/新兴市场风险补偿', isPct: true, step: 0.002 },
+  { key: 'size_premium', label: '规模溢价 (Size)', hint: '小盘股流动性/规模补偿', isPct: true, step: 0.002 },
+  { key: 'kd', label: '债务融资成本 (Kd)', hint: '有息负债综合利率', isPct: true, step: 0.002 },
+  { key: 'weight_equity', label: '股权资本权重 (We)', hint: 'E / (E + D)', isPct: true, step: 0.01 },
+  { key: 'tax_rate', label: '利息抵税税率 (t)', hint: '与预测有效税率联动', isPct: true, step: 0.01 },
 ]
 
-const wacc = reactive({})
-const forecast = reactive({
-  growth: [],
-  gross_margin: [],
-  selling_ratio: [],
-  admin_ratio: [],
-  da_pct: [],
-  capex_pct: [],
-  base_revenue: 0,
-  tax_rate: 0.25,
-  nwc_pct_of_rev_delta: 0.1
+const wacc = reactive({
+  rf: 0.04,
+  beta: 1.0,
+  erp: 0.055,
+  country_risk_premium: 0.0,
+  size_premium: 0.0,
+  kd: 0.035,
+  weight_equity: 0.95,
+  tax_rate: 0.21,
 })
-const dcf = reactive({ g: 0.03, exit_multiple: 15.0 })
 
-const forecastRows = [
-  { key: 'growth', label: '营业收入增长率', unit: '小数, 如 0.15' },
-  { key: 'gross_margin', label: '综合毛利率', unit: '小数, 如 0.45' },
-  { key: 'selling_ratio', label: '销售费用率', unit: '占营收比例' },
-  { key: 'admin_ratio', label: '管理费用率', unit: '占营收比例' },
-  { key: 'da_pct', label: '折旧与摊销 (D&A) 占比', unit: '占营收比例' },
-  { key: 'capex_pct', label: '资本开支 (CapEx) 占比', unit: '占营收比例' },
-]
+const forecast = reactive({
+  growth: [0.1, 0.08, 0.06, 0.05, 0.04],
+  gross_margin: [0.4, 0.4, 0.4, 0.4, 0.4],
+  selling_ratio: [0.15, 0.15, 0.15, 0.15, 0.15],
+  admin_ratio: [0.08, 0.08, 0.08, 0.08, 0.08],
+  other_opex_ratio: [0, 0, 0, 0, 0],
+  ebit_margin: null,
+  da_pct: [0.045, 0.045, 0.045, 0.045, 0.045],
+  capex_pct: [0.05, 0.05, 0.05, 0.05, 0.05],
+  base_revenue: 0,
+  tax_rate: 0.21,
+  nwc_pct_of_rev_delta: 0.03,
+})
 
-let originalSnapshot = null
+const dcf = reactive({ g: 0.03, exit_multiple: 14.0 })
 
-watch(() => state.assumptions, (a) => {
-  if (!a) return
-  if (!originalSnapshot) {
-    originalSnapshot = JSON.parse(JSON.stringify(a))
+const useDirectEbit = computed(() => Array.isArray(forecast.ebit_margin) && forecast.ebit_margin.length === 5)
+
+const visibleForecastRows = computed(() => {
+  const rows = [
+    { key: 'growth', label: '营业收入增长率', muted: false },
+    { key: 'gross_margin', label: '综合毛利率', muted: useDirectEbit.value },
+    { key: 'selling_ratio', label: '销售费用率', muted: useDirectEbit.value },
+    { key: 'admin_ratio', label: '管理费用率', muted: useDirectEbit.value },
+    { key: 'other_opex_ratio', label: '研发及其他经营费用率', muted: useDirectEbit.value },
+  ]
+  if (useDirectEbit.value) {
+    rows.push({ key: 'ebit_margin', label: '★ 直接 EBIT 利润率 (生效中)', muted: false })
   }
-  Object.assign(wacc, a.wacc_inputs || {})
-  Object.assign(forecast, a.forecast_assumptions || {})
+  rows.push(
+    { key: 'da_pct', label: '折旧与摊销 (D&A) 占比', muted: false },
+    { key: 'capex_pct', label: '资本开支 (CapEx) 占比', muted: false },
+  )
+  return rows
+})
+
+const validationWarning = computed(() => {
+  const curWacc = state.result?.wacc?.wacc
+  if (curWacc != null && dcf.g >= curWacc) {
+    return `永续增长率 g (${pct(dcf.g, 2)}) 必须严格小于 WACC (${pct(curWacc, 2)})，否则 Gordon 终值发散！`
+  }
+  if (wacc.weight_equity < 0 || wacc.weight_equity > 1) {
+    return '股权资本权重 We 必须在 [0, 1] 范围内。'
+  }
+  if (forecast.tax_rate < 0 || forecast.tax_rate >= 1) {
+    return '有效所得税率必须在 [0, 1) 范围内。'
+  }
+  return ''
+})
+
+watch(() => [state.assumptions, state.scenario, state.updateTime], () => {
+  const a = state.assumptions
+  if (!a) return
+  Object.assign(wacc, {
+    country_risk_premium: 0,
+    size_premium: 0,
+    ...(a.wacc_inputs || {}),
+  })
+  const fa = a.forecast_assumptions || {}
+  Object.assign(forecast, {
+    ...fa,
+    growth: [...(fa.growth || [0.1, 0.08, 0.06, 0.05, 0.04])],
+    gross_margin: [...(fa.gross_margin || [0.4, 0.4, 0.4, 0.4, 0.4])],
+    selling_ratio: [...(fa.selling_ratio || [0.15, 0.15, 0.15, 0.15, 0.15])],
+    admin_ratio: [...(fa.admin_ratio || [0.08, 0.08, 0.08, 0.08, 0.08])],
+    other_opex_ratio: fa.other_opex_ratio ? [...fa.other_opex_ratio] : [0, 0, 0, 0, 0],
+    ebit_margin: Array.isArray(fa.ebit_margin) ? [...fa.ebit_margin] : null,
+    da_pct: [...(fa.da_pct || [0.045, 0.045, 0.045, 0.045, 0.045])],
+    capex_pct: [...(fa.capex_pct || [0.05, 0.05, 0.05, 0.05, 0.05])],
+  })
   if (a.dcf_params) {
     dcf.g = a.dcf_params.g
     dcf.exit_multiple = a.dcf_params.exit_multiple
   }
 }, { immediate: true })
 
+function onWaccInput(key) {
+  if (key === 'tax_rate') {
+    forecast.tax_rate = wacc.tax_rate
+  }
+  recalc()
+}
+
+function onForecastTaxInput() {
+  wacc.tax_rate = forecast.tax_rate
+  recalc()
+}
+
+function onForecastCellEdit(rowKey) {
+  // 用户修改任何毛利率/费用率时，自动退出 ebit_margin 覆盖，确保改动 100% 传导至 EBIT 与 DCF
+  if (['gross_margin', 'selling_ratio', 'admin_ratio', 'other_opex_ratio'].includes(rowKey)) {
+    forecast.ebit_margin = null
+  }
+  recalc()
+}
+
+function toggleEbitDriver() {
+  if (useDirectEbit.value) {
+    forecast.ebit_margin = null
+  } else {
+    // 从当前自底向上结果平滑初始化 EBIT 利润率
+    const rev = state.result?.forecast?.revenue || []
+    const ebit = state.result?.forecast?.ebit || []
+    if (rev.length === 5 && ebit.length === 5) {
+      forecast.ebit_margin = rev.map((r, i) => (r > 0 ? Number((ebit[i] / r).toFixed(4)) : 0.15))
+    } else {
+      forecast.ebit_margin = [0.15, 0.15, 0.15, 0.15, 0.15]
+    }
+  }
+  recalc()
+}
+
 function recalc() {
+  if (!state.assumptions) return
   state.assumptions.wacc_inputs = { ...wacc }
-  state.assumptions.forecast_assumptions = { ...forecast }
+  state.assumptions.forecast_assumptions = {
+    ...forecast,
+    growth: [...forecast.growth],
+    gross_margin: [...forecast.gross_margin],
+    selling_ratio: [...forecast.selling_ratio],
+    admin_ratio: [...forecast.admin_ratio],
+    other_opex_ratio: [...forecast.other_opex_ratio],
+    ebit_margin: Array.isArray(forecast.ebit_margin) ? [...forecast.ebit_margin] : null,
+    da_pct: [...forecast.da_pct],
+    capex_pct: [...forecast.capex_pct],
+  }
   if (state.assumptions.dcf_params) {
     state.assumptions.dcf_params.g = dcf.g
     state.assumptions.dcf_params.exit_multiple = dcf.exit_multiple
   }
-  scheduleRecalculate()
-}
-
-function applyPreset(type) {
-  if (!originalSnapshot) return
-  const baseAssump = JSON.parse(JSON.stringify(originalSnapshot))
-
-  if (type === 'base') {
-    Object.assign(wacc, baseAssump.wacc_inputs)
-    Object.assign(forecast, baseAssump.forecast_assumptions)
-    dcf.g = baseAssump.dcf_params?.g || 0.03
-    dcf.exit_multiple = baseAssump.dcf_params?.exit_multiple || 15.0
-  } else if (type === 'bull') {
-    forecast.growth = (baseAssump.forecast_assumptions.growth || []).map(g => Number((g * 1.2 + 0.02).toFixed(3)))
-    forecast.gross_margin = (baseAssump.forecast_assumptions.gross_margin || []).map(m => Number((m * 1.05).toFixed(3)))
-    dcf.g = Number((baseAssump.dcf_params?.g + 0.005).toFixed(3))
-    dcf.exit_multiple = Number((baseAssump.dcf_params?.exit_multiple * 1.15).toFixed(1))
-    wacc.rf = Math.max(0.02, Number((wacc.rf - 0.005).toFixed(3)))
-  } else if (type === 'bear') {
-    forecast.growth = (baseAssump.forecast_assumptions.growth || []).map(g => Number((g * 0.7 - 0.02).toFixed(3)))
-    forecast.gross_margin = (baseAssump.forecast_assumptions.gross_margin || []).map(m => Number((m * 0.95).toFixed(3)))
-    dcf.g = Math.max(0.01, Number((baseAssump.dcf_params?.g - 0.008).toFixed(3)))
-    dcf.exit_multiple = Math.max(6, Number((baseAssump.dcf_params?.exit_multiple * 0.8).toFixed(1)))
-    wacc.rf = Number((wacc.rf + 0.005).toFixed(3))
+  if (!validationWarning.value) {
+    scheduleRecalculate()
   }
-  recalc()
 }
 
 function pct(v, d = 2) { return formatPercent(v, d) }
 </script>
 
 <style scoped>
-.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; }
 .title-wrap { display: flex; flex-direction: column; gap: 4px; }
 .page-title { font-size: 20px; font-weight: 700; color: var(--text-0); }
 .page-sub { font-size: 12px; color: var(--text-3); }
-.header-badges { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.header-badges { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 .preset-group { display: flex; align-items: center; gap: 6px; background: var(--bg-2); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); }
 .preset-label { font-size: 11px; color: var(--text-3); }
 .btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 4px; }
-
 .recalc-pill { font-size: 11px; color: var(--accent); font-family: var(--font-mono); background: var(--accent-dim); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--accent); }
 
+.warn-banner { margin-bottom: 16px; padding: 10px 14px; border-radius: 6px; background: rgba(245, 158, 11, 0.14); border: 1px solid var(--warn); color: var(--warn); font-size: 12px; font-weight: 600; }
+
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.card-header-clean { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.card-header-clean { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px; }
 .card-hint { font-size: 11px; color: var(--text-3); font-family: var(--font-mono); }
+.driver-hint { font-size: 11px; color: var(--text-2); margin-top: 2px; }
 
 .param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .param-box { display: flex; flex-direction: column; gap: 4px; }
 .param-box.full-span { grid-column: span 2; }
-.param-label { font-size: 11px; color: var(--text-2); font-weight: 500; }
+.param-label { font-size: 11px; color: var(--text-2); font-weight: 500; display: flex; justify-content: space-between; align-items: center; }
+.pct-pill { font-family: var(--font-mono); font-size: 10px; color: var(--accent); background: var(--accent-dim); padding: 0 5px; border-radius: 3px; }
 .param-hint { font-size: 10px; color: var(--text-3); }
 
-.wacc-summary-box {
-  margin-top: 16px;
-  padding: 12px 16px;
-  background: var(--bg-2);
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
+.wacc-summary-box { margin-top: 16px; padding: 12px 16px; background: var(--bg-2); border-radius: 8px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
 .wacc-metric { display: flex; flex-direction: column; gap: 2px; }
 .wacc-metric.highlight { text-align: right; }
 .w-label { font-size: 11px; color: var(--text-3); }
 .w-val { font-size: 15px; font-weight: 600; color: var(--text-0); }
 .w-val.accent { color: var(--accent); font-size: 18px; }
 
-.table-scroll { max-height: 380px; overflow: auto; }
-.table-input { width: 100%; min-width: 80px; padding: 6px 8px; font-size: 12px; border-radius: 4px; }
-.row-hint { font-size: 11px; color: var(--text-3); font-weight: normal; margin-left: 4px; }
+.cell-input-wrap { display: flex; flex-direction: column; gap: 2px; align-items: flex-end; }
+.table-input { width: 100%; min-width: 78px; padding: 5px 8px; font-size: 12px; border-radius: 4px; }
+.cell-pct { font-size: 10px; color: var(--text-3); font-family: var(--font-mono); }
+.muted-row { opacity: 0.55; }
+.row-hint { font-size: 10px; color: var(--text-3); font-weight: normal; margin-left: 4px; }
 .font-semibold { font-weight: 600; }
 .font-bold { font-weight: 700; }
+.accent { color: var(--accent); }
 
-.sotp-summary-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  background: var(--bg-2);
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  flex-wrap: wrap;
-  gap: 16px;
-}
+.sotp-summary-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--bg-2); border-radius: 8px; border: 1px solid var(--border); flex-wrap: wrap; gap: 16px; }
 .sotp-status-info { display: flex; flex-direction: column; gap: 6px; }
 .sotp-badge-row { display: flex; align-items: center; gap: 12px; }
-.sotp-status-badge {
-  padding: 3px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-}
-.sotp-status-badge.active {
-  background: var(--accent-dim);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-}
-.sotp-status-badge.inactive {
-  background: var(--bg-3);
-  color: var(--text-3);
-  border: 1px solid var(--border);
-}
+.sotp-status-badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.sotp-status-badge.active { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent); }
+.sotp-status-badge.inactive { background: var(--bg-3); color: var(--text-3); border: 1px solid var(--border); }
 .sotp-price-metric { font-size: 13px; color: var(--text-1); }
-.sotp-desc { font-size: 12px; color: var(--text-3); max-width: 600px; line-height: 1.4; }
+.sotp-desc { font-size: 12px; color: var(--text-3); max-width: 600px; }
 
 @media (max-width: 900px) {
-  .grid-2 { grid-template-columns: 1fr; }
-  .param-grid { grid-template-columns: 1fr; }
+  .grid-2, .param-grid { grid-template-columns: 1fr; }
   .param-box.full-span { grid-column: span 1; }
-  .sotp-summary-row { flex-direction: column; align-items: flex-start; }
 }
 </style>

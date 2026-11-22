@@ -4,15 +4,15 @@
 
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue'
-import * as echarts from 'echarts'
-import { state } from '../store.js'
+import echarts from '../utils/echarts.js'
+import { state, activeCurrencySymbol } from '../store.js'
 
 const props = defineProps({
   cogs: { type: Number, default: 0 },
   selling: { type: Number, default: 0 },
   admin: { type: Number, default: 0 },
   rd: { type: Number, default: 0 },
-  ebit: { type: Number, default: 0 }
+  ebit: { type: Number, default: 0 },
 })
 
 const el = ref(null)
@@ -24,10 +24,9 @@ function getThemeColor(varName, fallback) {
 
 function render() {
   if (!chart) return
-
+  const sym = activeCurrencySymbol()
   const textColor = getThemeColor('--text-1', '#cbd5e1')
   const textColorMuted = getThemeColor('--text-3', '#94a3b8')
-  const borderColor = getThemeColor('--border', 'rgba(255,255,255,0.08)')
   const bg1 = getThemeColor('--bg-1', '#111113')
 
   const data = [
@@ -38,49 +37,22 @@ function render() {
     { value: Math.max(0, props.ebit || 0), name: '营业利润 (EBIT)', itemStyle: { color: '#4ade80' } },
   ].filter(d => d.value > 0)
 
-  const option = {
-    tooltip: {
-      trigger: 'item',
-      formatter: '{b}: <br/><b>{c} M</b> ({d}%)'
-    },
-    legend: {
-      orient: 'vertical',
-      right: '2%',
-      top: 'center',
-      textStyle: { color: textColor, fontSize: 11 }
-    },
-    series: [
-      {
-        name: '收入拆解构成',
-        type: 'pie',
-        radius: ['45%', '72%'],
-        center: ['38%', '50%'],
-        avoidLabelOverlap: true,
-        itemStyle: {
-          borderRadius: 6,
-          borderColor: bg1,
-          borderWidth: 2
-        },
-        label: {
-          show: false,
-          position: 'center'
-        },
-        emphasis: {
-          label: {
-            show: true,
-            fontSize: 13,
-            fontWeight: 'bold',
-            color: textColor,
-            formatter: '{b}\n{d}%'
-          }
-        },
-        labelLine: { show: false },
-        data: data.length > 0 ? data : [{ value: 1, name: '暂无结构数据', itemStyle: { color: textColorMuted } }]
-      }
-    ]
-  }
-
-  chart.setOption(option, true)
+  chart.setOption({
+    tooltip: { trigger: 'item', formatter: `{b}: <br/><b>${sym}{c} M</b> ({d}%)` },
+    legend: { orient: 'vertical', right: '2%', top: 'center', textStyle: { color: textColor, fontSize: 11 } },
+    series: [{
+      name: '收入拆解构成',
+      type: 'pie',
+      radius: ['45%', '72%'],
+      center: ['38%', '50%'],
+      avoidLabelOverlap: true,
+      itemStyle: { borderRadius: 6, borderColor: bg1, borderWidth: 2 },
+      label: { show: false, position: 'center' },
+      emphasis: { label: { show: true, fontSize: 13, fontWeight: 'bold', color: textColor, formatter: '{b}\n{d}%' } },
+      labelLine: { show: false },
+      data: data.length > 0 ? data : [{ value: 1, name: '暂无结构数据', itemStyle: { color: textColorMuted } }],
+    }],
+  }, true)
 }
 
 function handleResize() { chart?.resize() }

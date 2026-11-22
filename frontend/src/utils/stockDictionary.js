@@ -1,3 +1,5 @@
+import { getCurrencySymbol } from './financials.js'
+
 // 常用与重点上市公司股票代码知识库与专业估值适配建议引擎
 export const STOCK_DATABASE = [
   // 港股 (HK)
@@ -8,7 +10,7 @@ export const STOCK_DATABASE = [
     enName: 'MiniMax Group Inc.',
     market: 'HK',
     exchange: '香港联合交易所主板 (HKEX: 00100)',
-    ipoYear: '2024年',
+    ipoYear: '港股主板 (以交易所公告为准)',
     currency: 'HKD (港币)',
     pinyin: ['minimax', 'mzx', 'mingzhimeng', '100', '00100'],
     sector: '通用人工智能 / 大语言模型与多模态 AGI',
@@ -17,7 +19,7 @@ export const STOCK_DATABASE = [
     typeTag: '多模态AGI/大模型独角兽',
     financialTraits: ['高研发投入与算力集群资本支出', '海外与国内 C 端商业化高增', '现金储备丰厚'],
     advice: {
-      primary: { method: 'comps_pe', name: 'EV/Sales 市销率与科技可比倍数', weight: '45%', reason: '作为高增长但阶段性算力投入巨大的 AGI 研发主体，市销率 (P/S 或 EV/Sales) 能最合理衡量其底层技术资产与开发者调用商业化规模。' },
+      primary: { method: 'comps', name: 'EV/Sales 市销率与科技可比倍数', weight: '45%', reason: '作为高增长但阶段性算力投入巨大的 AGI 研发主体，市销率 (P/S 或 EV/Sales) 能最合理衡量其底层技术资产与开发者调用商业化规模。' },
       secondary: { method: 'dcf_exit', name: 'DCF 退出乘数法 (远期现金流)', weight: '35%', reason: '以远期 3~5 年商业化稳态及终端算力利用率，测算长期折现价值。' },
       tertiary: { method: 'comps_ev_ebitda', name: 'EV/EBITDA 可比倍数', weight: '10%', reason: '对标成熟 AI 平台级服务商。' },
       auxiliary: { method: 'dcf_gordon', name: 'Gordon 永续法', weight: '10%', reason: '永续增长率需保守审慎。' },
@@ -31,7 +33,7 @@ export const STOCK_DATABASE = [
     enName: 'Zhipu AI (GLM)',
     market: 'HK',
     exchange: '香港联合交易所主板 (HKEX: 02513)',
-    ipoYear: '2024年',
+    ipoYear: '港股主板 (以交易所公告为准)',
     currency: 'HKD (港币)',
     pinyin: ['zp', 'zhipu', 'zhipuhuazhang', 'glm', '2513', '02513'],
     sector: '认知大模型 / 具身智能与大模型企业级底座',
@@ -40,7 +42,7 @@ export const STOCK_DATABASE = [
     typeTag: '硬核大模型/企业级智算底座',
     financialTraits: ['技术专利与全栈自研壁垒极深', '政企私有化部署毛利率高', '开发者生态调用量几何级扩张'],
     advice: {
-      primary: { method: 'comps_pe', name: 'EV/Sales 市销率与同业倍数', weight: '45%', reason: '大模型底座竞争以技术渗透率与年度经常性收入 (ARR) 为先导，市销率估值最符合大模型阶段性定价共识。' },
+      primary: { method: 'comps', name: 'EV/Sales 市销率与同业倍数', weight: '45%', reason: '大模型底座竞争以技术渗透率与年度经常性收入 (ARR) 为先导，市销率估值最符合大模型阶段性定价共识。' },
       secondary: { method: 'dcf_exit', name: 'DCF 退出乘数法', weight: '35%', reason: '测算大模型规模商业化、推理成本断崖式下降后的稳态现金流。' },
       tertiary: { method: 'sotp', name: 'SOTP 分部加总估值', weight: '10%', reason: '企业级私有化软件与公有云 API 订阅商业模式分化考量。' },
       auxiliary: { method: 'dcf_gordon', name: 'Gordon 永续增长法', weight: '10%', reason: '长期基准折现校验。' }
@@ -464,7 +466,7 @@ export function getCompanyProfile(ticker, market, financials, analyzeResult) {
   } else if (net < 0) {
     companyType = '成长扩张期 / 阶段性盈亏平衡中企业'
     typeTag = '高增长或阶段亏损'
-    primaryMethod = 'comps_pe'
+    primaryMethod = 'comps'
     primaryName = '同行可比公司法 (EV/Sales 与 远期DCF)'
     primaryReason = '当前净利润尚未充分释放或为负数，传统P/E失真，建议重点以市销率、企业价值倍数及远期现金流折现为核心。'
   }
@@ -472,6 +474,7 @@ export function getCompanyProfile(ticker, market, financials, analyzeResult) {
   const compName = analyzeResult?.company_name && analyzeResult?.company_name !== ticker
     ? analyzeResult.company_name
     : `${ticker} 上市公司`
+  const sym = getCurrencySymbol(currency, market)
 
   return {
     isCurated: false,
@@ -489,8 +492,8 @@ export function getCompanyProfile(ticker, market, financials, analyzeResult) {
     companyType: companyType,
     typeTag: typeTag,
     financialTraits: [
-      `最新年营业收入: ¥${(rev).toLocaleString()} M`,
-      `最新净利润: ¥${(net).toLocaleString()} M`,
+      `最新年营业收入: ${sym}${(rev).toLocaleString()} M`,
+      `最新净利润: ${sym}${(net).toLocaleString()} M`,
       debt > cash ? '存在有息负债杠杆' : '净现金储备健康',
       netMargin > 0.15 ? '盈利能力较强' : '利润率处于行业平均'
     ],
