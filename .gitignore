@@ -24,8 +24,10 @@ yarn-error.log*
 
 # Database & Local Runtime Data
 *.db
+*.sqlite
 *.sqlite3
 backend/data/*.db
+backend/data/*.sqlite
 
 # IDE & OS
 .vscode/
