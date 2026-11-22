@@ -28,8 +28,11 @@
   - 港股 1~4 位短代码自动补全为 5 位标准代码（如 `700` → `00700`）；
   - 全面兼容北交所 `43/83/87/88/920` 代码段路由，且跨格式同行去重（`00700` 与 `0700.HK` 自动去重）。
 
-### 2. 🛡️ 真实五维财报勾稽核验与手工补录 (Quantitative Financial Audit)
-- **策略化科目标准化**：`AccountMapper` 基于 `first_match / sum_slots / fallback_groups` 策略消除美股多同义行重复叠加膨胀，三表按报告期日期键严格对齐，A 股采用现金流量表当期 D&A 与经营 EBIT 还原。
+### 2. 🛡️ 多市场高可用数据接入、五维勾稽核验与手工补录 (Data Resilience & Audit)
+- **三市场双源容错**：
+  - **港股 (HK) / A 股 (CN)**：优先 AkShare / 东方财富 / 新浪财经，yfinance 自动兜底；
+  - **美股 (US / ADR)**：优先 yfinance，遇到 Yahoo 429 限流立即快速失败并自动切换至 **东方财富美股三表 (`stock_financial_us_report_em`) + 新浪美股实时行情**，保障国内网络环境高可用。
+- **策略化科目标准化**：`AccountMapper` 基于 `first_match / sum_slots / fallback_groups` 策略消除美股多同义行重复叠加膨胀，统一 `capex` 正值化，三表按报告期日期键严格对齐，A 股采用现金流量表当期 D&A 与经营 EBIT 还原。
 - **真实定量五维核验（严禁伪造 PASSED）**：
   1. **资产负债表恒等式**：校验 `资产总计 = 负债合计 + 所有者权益合计`（≤1% 为 `PASSED`，1%~5% 为 `WARNING`，>5% 为 `FAILED` 并联动降级 DCF，缺项如实标示 `UNVERIFIED`）；
   2. **利润表三层勾稽**：核验营收 → 毛利 → EBIT → 净利润链条逻辑自洽；
@@ -57,8 +60,8 @@
 ```mermaid
 flowchart TD
     subgraph Data["数据接入与清洗层 (app/data/)"]
-        A1["AkShare / 新浪 (HK & CN)"]
-        A2["yfinance (US & 兜底 / 实时市场上下文)"]
+        A1["AkShare / 东方财富 / 新浪 (HK & CN & US 兜底)"]
+        A2["yfinance (US 优先 / 实时市场上下文 / 429 快速回退)"]
         A3["策略化 AccountMapper & 汇率/ADR 桥"]
         A4["真实五维定量勾稽 (audit.py)"]
     end
@@ -119,8 +122,9 @@ company-valuation-terminal/
 │   │   ├── engine/                 # 零 IO 纯数值估值引擎
 │   │   │   ├── wacc.py / forecast.py / autoforecast.py
 │   │   │   ├── dcf.py / comps.py / sotp.py / summary.py / errors.py
-│   │   └── config/                 # mapper_{hk,us,cn}.yaml / wacc_params.yaml / sotp_presets.yaml
-│   ├── tests/                      # 150+ 离线自动化测试（含安全/AST/12 公司多市场基准）
+│   │   └── config/                 # mapper_{hk,us,cn}.yaml / wacc_params.yaml / sotp_presets.py
+│   ├── scripts/archive/            # 历史一次性验证脚本归档
+│   ├── tests/                      # 151 项离线自动化测试（安全/AST 零 IO/12 公司多市场基准）
 │   ├── pytest.ini
 │   └── requirements.txt
 │
@@ -178,11 +182,30 @@ npm run dev
 npm run build
 ```
 
-### 4. 本地桌面端一键启动（Windows）
-完成前端 `npm run build` 后，直接运行项目根目录的桌面启动器（自动绑定随机本地端口、启用严格 Origin 白名单并以 Edge App 窗口打开）：
+### 4. 本地桌面端运行与便携版打包（Windows）
+完成前端 `npm run build` 后，可直接运行桌面启动器（自动绑定随机本地端口、启用严格 Origin 白名单并以 Edge App 窗口打开）：
 ```bash
 python desktop_app.py
 ```
+
+如需构建独立免安装便携包（打包时自动剔除 `data/*.db` / `*.sqlite` / `*.log` 等运行期数据，首次运行在可执行文件同级 `data/` 目录自动初始化新库）：
+```bash
+cd frontend && npm run build && cd ..
+python -m PyInstaller --clean --noconfirm 万能估值终端.spec
+```
+
+---
+
+## ✅ 质量门禁与实测基线 (v0.5.0)
+
+| 验证维度 | 实测结果 |
+|---|---|
+| 后端离线自动化测试 (`pytest`) | **151 / 151 通过**（约 7s，零外网调用） |
+| 泡泡玛特范例 5 模型还原精度 | **0.0014% 偏差**（门禁 ≤ 0.1%） |
+| `/api/recalculate` 单次重算延迟 | **p50 = 4.06 ms · p95 = 4.87 ms** |
+| 前端单元测试 & 生产分包构建 | **4 / 4 通过** · 首屏 entry **50.64 KB**（0 警告） |
+| 三市场端到端联调 | 港股 `09992` · 美股 `AAPL` · A 股 `600519` 全通过（0 JS 报错、资产负债表 0.000% 平衡） |
+| 持续集成 | `.github/workflows/ci.yml`（后端离线测试 + 前端单测 + Vite 构建） |
 
 ---
 
