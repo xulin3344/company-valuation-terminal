@@ -2,22 +2,94 @@ market: US
 debt_includes_lease: false
 lease_accounts: []
 accounts:
-  revenue: ["Total Revenue", "Revenue", "TOTAL REVENUE"]
-  cogs: ["Cost Of Revenue", "Cost of Revenue", "Cost of revenue", "Cost Of Goods Sold"]
-  gross_profit: ["Gross Profit"]
-  selling_expense: ["Selling General And Administration", "Selling General And Administrative Expenses", "Selling And Marketing Expenses"]
-  admin_expense: ["General And Administrative Expenses"]
-  rd_expense: ["Research And Development"]
-  ebit: ["Operating Income", "EBIT"]
-  ebitda: ["EBITDA", "Normalized EBITDA"]
-  pretax_profit: ["Pretax Income", "Pre Tax Income", "Income Before Tax"]
-  tax_expense: ["Tax Provision", "Income Tax Expense"]
-  net_income: ["Net Income Common Stockholders", "Net Income", "Net Income Common Stock"]
-  minority_pnl: ["Net Income Including Noncontrolling Interests", "Net Income Including Noncontrolling Interests Minus Preferred Stock Dividends And Other Adjustments"]
-  da: ["Depreciation Amortization Depletion", "Depreciation And Amortization", "Reconciled Depreciation", "Depreciation"]
-  capex: ["Capital Expenditure", "Capital Expenditures", "Purchase Of Property Plant And Equipment"]
-  cash: ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments", "Other Short Term Investments"]
-  debt: ["Total Debt", "Long Term Debt", "Current Debt", "Current Debt And Capital Lease Obligation", "Long Term Debt And Capital Lease Obligation"]
-  minority_equity: ["Minority Interest"]
-  shares_diluted: ["Diluted Average Shares", "Ordinary Shares Number", "Ordinary Shares Outstanding"]
-  total_equity: ["Stockholders Equity", "Total Equity", "Common Stock Equity", "Total Stockholder Equity"]
+  revenue:
+    strategy: first_match
+    aliases: ["Total Revenue", "Operating Revenue", "Revenue", "TOTAL REVENUE", "营业收入", "主营收入"]
+  cogs:
+    strategy: first_match
+    aliases: ["Cost Of Revenue", "Cost of Revenue", "Cost of revenue", "Reconciled Cost Of Revenue", "Cost Of Goods Sold", "营业成本", "主营成本"]
+  gross_profit:
+    strategy: first_match
+    aliases: ["Gross Profit", "毛利"]
+  selling_expense:
+    strategy: first_match
+    aliases: ["Selling And Marketing Expense", "Selling And Marketing Expenses", "Selling General And Administration", "Selling General And Administrative Expenses", "营销费用", "销售费用"]
+  admin_expense:
+    strategy: first_match
+    aliases: ["General And Administrative Expense", "General And Administrative Expenses", "管理费用", "一般及行政费用"]
+  rd_expense:
+    strategy: first_match
+    aliases: ["Research And Development", "研发费用"]
+  interest_expense:
+    strategy: first_match
+    aliases: ["Interest Expense", "Interest Expense Non Operating", "利息支出", "财务费用"]
+  ebit:
+    strategy: first_match
+    aliases: ["Operating Income", "EBIT", "Total Operating Income As Reported", "营业利润"]
+  ebitda:
+    strategy: first_match
+    aliases: ["EBITDA", "Normalized EBITDA"]
+  pretax_profit:
+    strategy: first_match
+    aliases: ["Pretax Income", "Pre Tax Income", "Income Before Tax", "持续经营税前利润", "税前利润"]
+  tax_expense:
+    strategy: first_match
+    aliases: ["Tax Provision", "Income Tax Expense", "所得税", "所得税费用"]
+  net_income:
+    strategy: first_match
+    aliases: ["Net Income Common Stockholders", "Net Income", "Net Income Common Stock", "归属于普通股股东净利润", "归属于母公司股东净利润", "净利润"]
+  minority_pnl:
+    strategy: first_match
+    aliases: ["Minority Interests", "Net Income Including Noncontrolling Interests", "少数股东损益"]
+  da:
+    strategy: first_match
+    aliases: ["Depreciation And Amortization", "Depreciation Amortization Depletion", "Reconciled Depreciation", "Depreciation", "折旧及摊销", "折旧与摊销"]
+  capex:
+    strategy: first_match
+    abs_value: true
+    aliases: ["Capital Expenditure", "Capital Expenditures", "Purchase Of Property Plant And Equipment", "购买固定资产", "资本支出", "购建固定资产、无形资产和其他长期资产支付的现金"]
+  operating_cash_flow:
+    strategy: first_match
+    aliases: ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities", "经营活动产生的现金流量净额"]
+  eps_diluted:
+    strategy: first_match
+    aliases: ["Diluted EPS", "Basic EPS", "摊薄每股收益-普通股", "基本每股收益-普通股", "稀释每股收益"]
+  cash:
+    strategy: fallback_groups
+    groups:
+      - mode: first_match
+        items: ["Cash Cash Equivalents And Short Term Investments"]
+      - mode: sum
+        items: ["Cash And Cash Equivalents", "Other Short Term Investments"]
+      - mode: sum_slots
+        slots:
+          - ["现金及现金等价物"]
+          - ["短期投资", "有价证券投资(流动)"]
+  debt:
+    strategy: fallback_groups
+    groups:
+      - mode: first_match
+        items: ["Total Debt", "有息负债"]
+      - mode: sum
+        items: ["Long Term Debt", "Current Debt"]
+      - mode: sum
+        items: ["Long Term Debt And Capital Lease Obligation", "Current Debt And Capital Lease Obligation"]
+      - mode: sum_slots
+        slots:
+          - ["短期债务", "短期借款", "应付票据(流动)"]
+          - ["长期负债", "长期债务", "长期借款"]
+  minority_equity:
+    strategy: first_match
+    aliases: ["Minority Interest", "少数股东权益"]
+  shares_diluted:
+    strategy: first_match
+    aliases: ["Diluted Average Shares", "Ordinary Shares Number", "Share Issued", "Ordinary Shares Outstanding", "摊薄加权平均股数-普通股", "基本加权平均股数-普通股", "总股本"]
+  total_equity:
+    strategy: first_match
+    aliases: ["Total Equity Gross Minority Interest", "Stockholders Equity", "Total Equity", "Common Stock Equity", "Total Stockholder Equity", "股东权益合计", "归属于母公司股东权益"]
+  total_assets:
+    strategy: first_match
+    aliases: ["Total Assets", "总资产"]
+  total_liabilities:
+    strategy: first_match
+    aliases: ["Total Liabilities Net Minority Interest", "Total Liabilities", "总负债"]

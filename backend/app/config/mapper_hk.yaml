@@ -1,24 +1,96 @@
 market: HK
 debt_includes_lease: true
-lease_accounts: ["租赁负债", "Lease liabilities", "Lease Liabilities"]
+lease_accounts: ["租赁负债", "Lease liabilities", "Lease Liabilities", "融资租赁负债(流动)", "融资租赁负债(非流动)"]
 accounts:
-  revenue: ["营业额", "收益", "营业收入", "总收入", "Revenue", "Total revenue", "Turnover", "Total Revenue"]
-  cogs: ["销售成本", "营业成本", "Cost of sales", "Cost of revenue", "Cost of Revenue"]
-  gross_profit: ["毛利", "Gross profit", "Gross Profit"]
-  selling_expense: ["销售及分销开支", "销售及分销费用", "销售费用", "Selling and distribution expenses", "Selling expenses"]
-  admin_expense: ["一般及行政开支", "行政开支", "管理费用", "Administrative expenses", "General and administrative expenses"]
-  rd_expense: ["研发费用", "研究与开发费用", "Research and development expenses", "Research And Development"]
-  ebit: ["经营溢利", "营业利润", "经营利润", "Operating profit", "Operating Profit", "Operating income", "Operating Income", "EBIT"]
-  ebitda: ["EBITDA", "Ebitda", "息税折旧摊销前利润"]
-  pretax_profit: ["除税前溢利", "税前利润", "Profit before tax", "Pre-tax profit", "Pretax Income"]
-  tax_expense: ["所得税开支", "所得税费用", "税项", "Income tax expense", "Tax Provision"]
-  net_income: ["股东应占溢利", "本公司拥有人应占溢利", "归母净利润", "净利润", "Net income", "Net Income", "Net income common stockholders", "Profit attributable to owners of the company"]
-  minority_pnl: ["少数股东损益", "非控制性权益损益", "Minority interests", "Net income including noncontrolling interests"]
-  da: ["折旧与摊销", "折旧及摊销", "折旧摊销", "加:折旧及摊销", "Depreciation and amortization", "Depreciation And Amortization", "Depreciation Amortization Depletion"]
-  capex: ["购置物业厂房及设备", "资本开支", "购建固定资产", "购建固定资产支付的现金", "Capital expenditure", "Capital Expenditure"]
-  eps_diluted: ["每股摊薄盈利", "每股摊薄溢利", "摊薄每股盈利", "Diluted EPS", "Diluted earnings per share"]
-  cash: ["现金及现金等价物", "现金及等价物", "现金及银行结余", "短期存款", "现金及等价物(非流动)", "短期理财", "Cash and cash equivalents", "Cash And Cash Equivalents", "Other Short Term Investments"]
-  debt: ["借款", "银行借款", "有息负债", "短期借款", "长期借款", "短期贷款", "长期应付款", "应付债券", "融资租赁负债(流动)", "融资租赁负债(非流动)", "Borrowings", "Total Debt", "Total debt", "Long Term Debt", "Long term debt"]
-  minority_equity: ["少数股东权益", "非控制性权益", "Minority Interest", "Minority interest"]
-  shares_diluted: ["已发行股份", "已发行普通股", "已发行股份数目", "Ordinary Shares Number", "Ordinary shares", "Diluted Average Shares"]
-  total_equity: ["股东权益合计", "权益总额", "本公司拥有人应占权益", "Total equity", "Total Equity", "Stockholders Equity"]
+  revenue:
+    strategy: first_match
+    aliases: ["营业额", "收益", "营业收入", "总收入", "Total Revenue", "Revenue", "Total revenue", "Turnover"]
+  cogs:
+    strategy: first_match
+    aliases: ["销售成本", "营业成本", "Cost of sales", "Cost Of Revenue", "Cost of revenue"]
+  gross_profit:
+    strategy: first_match
+    aliases: ["毛利", "Gross Profit", "Gross profit"]
+  selling_expense:
+    strategy: first_match
+    aliases: ["销售及分销开支", "销售及分销费用", "销售费用", "Selling and distribution expenses", "Selling expenses", "Selling And Marketing Expense"]
+  admin_expense:
+    strategy: first_match
+    aliases: ["一般及行政开支", "行政开支", "管理费用", "Administrative expenses", "General and administrative expenses", "General And Administrative Expense"]
+  rd_expense:
+    strategy: first_match
+    aliases: ["研发费用", "研究与开发费用", "Research and development expenses", "Research And Development"]
+  interest_expense:
+    strategy: first_match
+    aliases: ["融资成本", "财务费用", "利息开支", "Interest Expense"]
+  ebit:
+    strategy: first_match
+    aliases: ["经营溢利", "营业利润", "经营利润", "Operating Profit", "Operating profit", "Operating Income", "Operating income", "EBIT"]
+  ebitda:
+    strategy: first_match
+    aliases: ["EBITDA", "Ebitda", "Normalized EBITDA", "息税折旧摊销前利润"]
+  pretax_profit:
+    strategy: first_match
+    aliases: ["除税前溢利", "税前利润", "Profit before tax", "Pre-tax profit", "Pretax Income"]
+  tax_expense:
+    strategy: first_match
+    aliases: ["所得税开支", "所得税费用", "税项", "Income tax expense", "Tax Provision"]
+  net_income:
+    strategy: first_match
+    aliases: ["股东应占溢利", "本公司拥有人应占溢利", "归母净利润", "净利润", "Net Income Common Stockholders", "Net Income", "Net income", "Profit attributable to owners of the company"]
+  minority_pnl:
+    strategy: first_match
+    aliases: ["少数股东损益", "非控制性权益损益", "Minority Interests", "Minority interests"]
+  da:
+    strategy: first_match
+    aliases: ["折旧与摊销", "折旧及摊销", "折旧摊销", "加:折旧及摊销", "Depreciation And Amortization", "Depreciation and amortization", "Depreciation Amortization Depletion", "Reconciled Depreciation"]
+  capex:
+    strategy: first_match
+    abs_value: true
+    aliases: ["购置物业厂房及设备", "资本开支", "购建固定资产", "购建固定资产支付的现金", "Capital Expenditure", "Capital expenditure"]
+  operating_cash_flow:
+    strategy: first_match
+    aliases: ["经营业务现金净额", "经营活动产生的现金流量净额", "经营活动所得现金净额", "Operating Cash Flow"]
+  eps_diluted:
+    strategy: first_match
+    aliases: ["每股摊薄盈利", "每股摊薄溢利", "摊薄每股盈利", "Diluted EPS", "Diluted earnings per share"]
+  cash:
+    strategy: fallback_groups
+    groups:
+      - mode: first_match
+        items: ["Cash Cash Equivalents And Short Term Investments"]
+      - mode: sum_slots
+        slots:
+          - ["现金及现金等价物", "现金及等价物", "现金及银行结余", "Cash And Cash Equivalents", "Cash and cash equivalents"]
+          - ["短期存款"]
+          - ["现金及等价物(非流动)"]
+          - ["短期理财", "Other Short Term Investments"]
+  debt:
+    strategy: fallback_groups
+    groups:
+      - mode: first_match
+        items: ["Total Debt", "Total debt", "有息负债"]
+      - mode: sum_slots
+        slots:
+          - ["借款", "银行借款", "Borrowings"]
+          - ["短期借款", "短期贷款", "Current Debt"]
+          - ["长期借款", "Long Term Debt", "Long term debt"]
+          - ["长期应付款"]
+          - ["应付债券"]
+          - ["融资租赁负债(流动)"]
+          - ["融资租赁负债(非流动)"]
+  minority_equity:
+    strategy: first_match
+    aliases: ["少数股东权益", "非控制性权益", "Minority Interest", "Minority interest"]
+  shares_diluted:
+    strategy: first_match
+    aliases: ["已发行股份", "已发行普通股", "已发行股份数目", "Diluted Average Shares", "Ordinary Shares Number", "Ordinary shares"]
+  total_equity:
+    strategy: first_match
+    aliases: ["股东权益合计", "权益总额", "总权益", "本公司拥有人应占权益", "Total Equity Gross Minority Interest", "Total Equity", "Total equity", "Stockholders Equity"]
+  total_assets:
+    strategy: first_match
+    aliases: ["总资产", "资产总计", "资产总额", "Total Assets"]
+  total_liabilities:
+    strategy: first_match
+    aliases: ["总负债", "负债合计", "负债总额", "Total Liabilities Net Minority Interest", "Total Liabilities"]

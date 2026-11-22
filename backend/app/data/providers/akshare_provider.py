@@ -1,7 +1,13 @@
+from concurrent.futures import ThreadPoolExecutor
+import logging
+
 import pandas as pd
+import requests
 
 from .base import FinancialProvider, ProviderError
 from ..models import RawFinancials
+
+logger = logging.getLogger(__name__)
 
 UNIT_SCALE_YUAN_TO_MILLION = 1e-6
 
@@ -11,44 +17,47 @@ def normalize_hk_ticker(ticker: str) -> str:
     digits = "".join(filter(str.isdigit, raw))
     if digits:
         return digits.zfill(5)
-    # 若无数字，尝试名称解析
     try:
         from ..stock_lookup import resolve_stock
+
         res = resolve_stock(raw, preferred_market="HK")
         if res and res.get("ticker"):
             d = "".join(filter(str.isdigit, res["ticker"]))
             if d:
                 return d.zfill(5)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("resolve_stock skipped for HK %s: %s", raw, exc)
     code = raw.split(".")[0].strip()
     return code.zfill(5)
 
 
-
 def normalize_cn_ticker(ticker: str) -> tuple[str, str]:
-    """标准化 A 股代码：返回 (6位纯数字代码, 带交易所前缀小写代码如 sz002036)。"""
+    """标准化 A 股代码：返回 (6位纯数字代码, 带交易所前缀小写代码如 sz002036)。
+
+    注意：北交所 920/8/4 必须在沪市 6/9 之前判断，防止 920xxx 被误判为沪市。
+    """
     raw = str(ticker).strip()
     digits = "".join(filter(str.isdigit, raw))
     if len(digits) == 6:
         code = digits
     else:
-        # 若不是6位数字，尝试智能名称/拼音解析
         try:
             from ..stock_lookup import resolve_stock
+
             res = resolve_stock(raw, preferred_market="CN")
             if res and res.get("ticker") and len(res["ticker"]) == 6:
                 code = res["ticker"]
             else:
                 code = raw.split(".")[0].strip().lower()
-        except Exception:
+        except Exception as exc:
+            logger.debug("resolve_stock skipped for CN %s: %s", raw, exc)
             code = raw.split(".")[0].strip().lower()
 
     if len(code) == 6 and code.isdigit():
-        if code.startswith(("6", "9", "688")):
-            prefix = "sh"
-        elif code.startswith(("8", "4", "920")):
+        if code.startswith(("920", "8", "4")):
             prefix = "bj"
+        elif code.startswith(("6", "9", "688")):
+            prefix = "sh"
         else:
             prefix = "sz"
         return code, f"{prefix}{code}"
@@ -56,11 +65,10 @@ def normalize_cn_ticker(ticker: str) -> tuple[str, str]:
     return code, code
 
 
-
-def _prepare_long_frame(df):
+def _prepare_long_frame(df, item_col: str = "STD_ITEM_NAME"):
     if df is None or df.empty:
         return None
-    required = {"REPORT_DATE", "STD_ITEM_NAME", "AMOUNT"}
+    required = {"REPORT_DATE", item_col, "AMOUNT"}
     if not required.issubset(set(df.columns)):
         return None
     work = df.copy()
@@ -70,14 +78,14 @@ def _prepare_long_frame(df):
     return work if not work.empty else None
 
 
-def hk_long_frame_to_series(df):
-    work = _prepare_long_frame(df)
+def hk_long_frame_to_series(df, item_col: str = "STD_ITEM_NAME"):
+    work = _prepare_long_frame(df, item_col=item_col)
     if work is None:
         return {}, []
     dates = sorted(work["_date"].unique())
     labels = [str(pd.Timestamp(d).date()) for d in dates]
     series = {}
-    for name, group in work.groupby("STD_ITEM_NAME"):
+    for name, group in work.groupby(item_col):
         clean_name = str(name).strip()
         if not clean_name:
             continue
@@ -85,16 +93,13 @@ def hk_long_frame_to_series(df):
         values = []
         for d in dates:
             raw = by_date.get(d)
-            if raw is None or pd.isna(raw):
-                values.append(None)
-            else:
-                values.append(float(raw))
+            values.append(None if (raw is None or pd.isna(raw)) else float(raw))
         series[clean_name] = values
     return series, labels
 
 
-def hk_long_frame_to_latest(df):
-    work = _prepare_long_frame(df)
+def hk_long_frame_to_latest(df, item_col: str = "STD_ITEM_NAME"):
+    work = _prepare_long_frame(df, item_col=item_col)
     if work is None:
         return {}
     work = work.dropna(subset=["_amt"])
@@ -103,40 +108,72 @@ def hk_long_frame_to_latest(df):
     latest = work["_date"].max()
     balance = {}
     for _, row in work[work["_date"] == latest].iterrows():
-        name = str(row["STD_ITEM_NAME"]).strip()
+        name = str(row[item_col]).strip()
         if name and name not in balance:
             balance[name] = float(row["_amt"])
     return balance
 
 
-HK_CURRENCY_HINTS = {
-    "CNY": ["人民币", "rmb", "RMB", "元(人民币)"],
-    "HKD": ["港元", "港币", "hkd", "HKD", "HK$"],
+def _align_series_by_date(base_labels: list, incoming_series: dict, incoming_labels: list) -> dict:
+    if not base_labels:
+        return dict(incoming_series)
+    if not incoming_labels:
+        return {}
+    aligned = {}
+    for name, vals in incoming_series.items():
+        by_date = dict(zip(incoming_labels, vals))
+        by_year = {d[:4]: v for d, v in zip(incoming_labels, vals) if v is not None}
+        aligned[name] = [by_date[d] if d in by_date else by_year.get(d[:4]) for d in base_labels]
+    return aligned
+
+
+_CURRENCY_CODE_MAP = {
+    "人民币": "CNY",
+    "RMB": "CNY",
+    "CNY": "CNY",
+    "港元": "HKD",
+    "港币": "HKD",
+    "HKD": "HKD",
+    "美元": "USD",
+    "USD": "USD",
+    "欧元": "EUR",
+    "EUR": "EUR",
+    "英镑": "GBP",
+    "GBP": "GBP",
 }
 
 
-def _infer_hk_currency(income_series: dict) -> str:
-    """从报表科目名启发式推断币种，默认 CNY（大多数港股以人民币编制报表）。"""
-    all_names = " ".join(str(k) for k in income_series.keys())
-    for currency, hints in HK_CURRENCY_HINTS.items():
-        if any(h in all_names for h in hints):
-            return currency
-    return "CNY"
+def _extract_hk_currency_from_frames(*dfs) -> str:
+    """从东财报表 DataFrame 的 CURRENCY 列权威提取报表币种；无该列时返回空串交由上游权威解析，绝不盲猜。"""
+    for df in dfs:
+        if df is None or getattr(df, "empty", True):
+            continue
+        for col in ("CURRENCY", "CURRENCY_NAME", "REPORT_CURRENCY"):
+            if col in df.columns:
+                vals = df[col].dropna().astype(str).str.strip()
+                if not vals.empty:
+                    raw_ccy = vals.iloc[0]
+                    for token, code in _CURRENCY_CODE_MAP.items():
+                        if token.upper() in raw_ccy.upper():
+                            return code
+    return ""
 
 
-def hk_frames_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None) -> RawFinancials:
+def hk_frames_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None, currency: str = "") -> RawFinancials:
     income, labels = hk_long_frame_to_series(income_df)
-    cash_series, _ = hk_long_frame_to_series(cashflow_df)
+    cash_series, cash_labels = hk_long_frame_to_series(cashflow_df)
+    aligned_cash = _align_series_by_date(labels, cash_series, cash_labels) if labels else cash_series
     merged = dict(income)
-    for name, values in cash_series.items():
+    for name, values in aligned_cash.items():
         key = name if name not in merged else f"{name}（现金流量表）"
         merged[key] = values
     balance = hk_long_frame_to_latest(balance_df)
-    currency = _infer_hk_currency({**merged, **balance})
+    detected_ccy = currency or _extract_hk_currency_from_frames(income_df, balance_df, cashflow_df)
     return RawFinancials(
         market="HK",
         ticker=ticker,
-        currency=currency,
+        currency=detected_ccy,
+        quote_currency="HKD",
         unit_scale=UNIT_SCALE_YUAN_TO_MILLION,
         income=merged,
         balance=balance,
@@ -147,14 +184,13 @@ def hk_frames_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None
 
 
 def cn_sina_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None) -> RawFinancials:
-    """将新浪 A 股宽表财报转换为 RawFinancials 格式。"""
+    """将新浪 A 股宽表财报转换为 RawFinancials 格式（按报告期日期对齐，并还原经营 EBIT 口径）。"""
     income_series = {}
     labels = []
     if income_df is not None and not income_df.empty:
         date_col = income_df.columns[0]
-        # 筛选年度报告（以 1231 结尾）
         annual_p = income_df[income_df[date_col].astype(str).str.endswith("1231")].copy()
-        annual_p = annual_p.sort_values(by=date_col).tail(5)  # 取最近最多5年
+        annual_p = annual_p.sort_values(by=date_col).tail(5)
         dates = annual_p[date_col].astype(str).tolist()
         labels = [f"{d[:4]}-12-31" for d in dates]
         for col in annual_p.columns:
@@ -170,11 +206,29 @@ def cn_sina_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None) 
 
     merged = dict(income_series)
 
-    # 现金流量表
+    # A 股经营 EBIT 口径还原：中国会计准则下“营业利润”已扣除“财务费用”，加回财务费用使其更接近标准 EBIT
+    if "营业利润" in merged and "财务费用" in merged:
+        op_vals = merged["营业利润"]
+        fin_vals = merged["财务费用"]
+        if any(v is not None for v in fin_vals):
+            ebit_adj = []
+            for op, fin in zip(op_vals, fin_vals):
+                if op is None:
+                    ebit_adj.append(None)
+                elif fin is None:
+                    ebit_adj.append(op)
+                else:
+                    ebit_adj.append(op + fin)
+            merged["EBIT"] = ebit_adj
+
+    # 现金流量表：严格按报告期日期与利润表对齐
     if cashflow_df is not None and not cashflow_df.empty:
         c_date_col = cashflow_df.columns[0]
         annual_c = cashflow_df[cashflow_df[c_date_col].astype(str).str.endswith("1231")].copy()
-        annual_c = annual_c.sort_values(by=c_date_col).tail(len(labels) if labels else 5)
+        annual_c = annual_c.sort_values(by=c_date_col)
+        c_dates = annual_c[c_date_col].astype(str).tolist()
+        c_labels = [f"{d[:4]}-12-31" for d in c_dates]
+        raw_cash = {}
         for col in annual_c.columns:
             if col == c_date_col:
                 continue
@@ -185,10 +239,13 @@ def cn_sina_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None) 
                     vals.append(float(v) if pd.notna(v) else None)
                 except Exception:
                     vals.append(None)
+            raw_cash[clean_name] = vals
+        aligned_cash = _align_series_by_date(labels, raw_cash, c_labels) if labels else raw_cash
+        for clean_name, vals in aligned_cash.items():
             key = clean_name if clean_name not in merged else f"{clean_name}（现金流量表）"
             merged[key] = vals
 
-    # 资产负债表：取最新一期报告（含最新季度/半年报快照）
+    # 资产负债表：取最新一期报告
     balance = {}
     if balance_df is not None and not balance_df.empty:
         b_date_col = balance_df.columns[0]
@@ -208,6 +265,7 @@ def cn_sina_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None) 
         market="CN",
         ticker=ticker,
         currency="CNY",
+        quote_currency="CNY",
         unit_scale=UNIT_SCALE_YUAN_TO_MILLION,
         income=merged,
         balance=balance,
@@ -215,6 +273,94 @@ def cn_sina_to_raw(ticker: str, income_df, balance_df, cashflow_df, price=None) 
         period_labels=labels or None,
         source="akshare",
     )
+
+
+def us_em_frames_to_raw(
+    ticker: str,
+    income_df,
+    balance_df,
+    cashflow_df,
+    price=None,
+    currency: str = "USD",
+    shares: float = None,
+    raw_market_cap: float = None,
+) -> RawFinancials:
+    """将东方财富美股三表长表（REPORT_DATE/ITEM_NAME/AMOUNT）转换为 RawFinancials。"""
+    income, labels = hk_long_frame_to_series(income_df, item_col="ITEM_NAME")
+    # 最多保留近 5 年年报，避免十余年前陈旧期次拉偏增长拟合
+    if len(labels) > 5:
+        keep_n = 5
+        labels = labels[-keep_n:]
+        income = {k: v[-keep_n:] for k, v in income.items()}
+
+    balance = hk_long_frame_to_latest(balance_df, item_col="ITEM_NAME")
+    cashflow, cf_labels = hk_long_frame_to_series(cashflow_df, item_col="ITEM_NAME")
+    aligned_cf = _align_series_by_date(labels, cashflow, cf_labels) if labels else cashflow
+
+    merged_income = dict(income)
+    for k, v in aligned_cf.items():
+        if k not in merged_income:
+            merged_income[k] = v
+        else:
+            merged_income[f"{k}（现金流量表）"] = v
+
+    # 将利润表里的最新摊薄/基本加权股数同步至 balance 便于 shares_diluted 映射
+    for sh_key in ("摊薄加权平均股数-普通股", "基本加权平均股数-普通股"):
+        if sh_key not in balance and sh_key in income:
+            non_null = [v for v in income[sh_key] if v is not None and v > 0]
+            if non_null:
+                balance[sh_key] = non_null[-1]
+                break
+    if shares and shares > 0 and "总股本" not in balance:
+        balance["总股本"] = float(shares)
+
+    resolved_curr = str(currency or "USD").strip().upper()
+    if resolved_curr in ("美元", "USD"):
+        resolved_curr = "USD"
+    elif resolved_curr in ("人民币", "RMB", "CNY"):
+        resolved_curr = "CNY"
+    elif resolved_curr in ("港元", "港币", "HKD"):
+        resolved_curr = "HKD"
+
+    return RawFinancials(
+        ticker=str(ticker).strip().upper(),
+        market="US",
+        currency=resolved_curr,
+        quote_currency="USD",
+        unit_scale=UNIT_SCALE_YUAN_TO_MILLION,
+        income=merged_income,
+        balance=balance,
+        price=price,
+        raw_market_cap=raw_market_cap,
+        period_labels=labels or None,
+        source="akshare",
+    )
+
+
+def _fetch_us_sina_quote(ticker: str) -> tuple:
+    """新浪美股实时行情：返回 (price_usd, total_shares, market_cap_m)。"""
+    code = str(ticker).strip().lower().replace(".", "$")
+    url = f"https://hq.sinajs.cn/list=gb_{code}"
+    try:
+        resp = requests.get(
+            url,
+            headers={"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"},
+            timeout=5,
+        )
+        if resp.status_code != 200 or "=" not in resp.text:
+            return None, None, None
+        body = resp.text.split('="', 1)[1].split('"', 1)[0]
+        parts = body.split(",")
+        if len(parts) < 20:
+            return None, None, None
+        price = float(parts[1]) if parts[1] else None
+        mc_raw = float(parts[12]) if parts[12] else None
+        shares_raw = float(parts[19]) if parts[19] else None
+        mc_m = (mc_raw / 1e6) if (mc_raw and mc_raw > 0) else None
+        return price, shares_raw, mc_m
+    except Exception as exc:
+        logger.debug("sina US quote failed for %s: %s", ticker, exc)
+        return None, None, None
 
 
 class AkshareProvider(FinancialProvider):
@@ -229,7 +375,9 @@ class AkshareProvider(FinancialProvider):
         except ImportError as exc:
             raise ProviderError(f"akshare not installed: {exc}")
 
-        # 判断是否为 A 股
+        if self.market == "US":
+            return self._fetch_us(ak, ticker)
+
         is_cn = False
         digits = "".join(filter(str.isdigit, str(ticker)))
         if self.market == "CN":
@@ -240,6 +388,43 @@ class AkshareProvider(FinancialProvider):
         if is_cn:
             return self._fetch_cn(ak, ticker)
         return self._fetch_hk(ak, ticker)
+
+    def _fetch_us(self, ak, ticker: str) -> RawFinancials:
+        sym = str(ticker).strip().upper()
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            f_inc = pool.submit(self._try, ak.stock_financial_us_report_em, stock=sym, symbol="综合损益表", indicator="年报")
+            f_bal = pool.submit(self._try, ak.stock_financial_us_report_em, stock=sym, symbol="资产负债表", indicator="年报")
+            f_cf = pool.submit(self._try, ak.stock_financial_us_report_em, stock=sym, symbol="现金流量表", indicator="年报")
+            f_ind = pool.submit(self._try, ak.stock_financial_us_analysis_indicator_em, symbol=sym, indicator="年报")
+            f_quote = pool.submit(_fetch_us_sina_quote, sym)
+            income_df = f_inc.result()
+            balance_df = f_bal.result()
+            cashflow_df = f_cf.result()
+            ind_df = f_ind.result()
+            price, quote_shares, raw_mc_m = f_quote.result()
+
+        if income_df is None and balance_df is None and cashflow_df is None:
+            raise ProviderError(f"akshare returned no Eastmoney US report data for {sym}")
+
+        currency = "USD"
+        if ind_df is not None and not ind_df.empty:
+            for col in ("CURRENCY_ABBR", "CURRENCY"):
+                if col in ind_df.columns:
+                    vals = ind_df[col].dropna().astype(str).tolist()
+                    if vals:
+                        currency = vals[0]
+                        break
+
+        return us_em_frames_to_raw(
+            ticker=sym,
+            income_df=income_df,
+            balance_df=balance_df,
+            cashflow_df=cashflow_df,
+            price=price,
+            currency=currency,
+            shares=quote_shares,
+            raw_market_cap=raw_mc_m,
+        )
 
     def _fetch_cn(self, ak, ticker: str) -> RawFinancials:
         code, symbol_with_prefix = normalize_cn_ticker(ticker)
@@ -265,7 +450,8 @@ class AkshareProvider(FinancialProvider):
     def _try(func, **kwargs):
         try:
             return func(**kwargs)
-        except Exception:
+        except Exception as exc:
+            logger.warning("akshare call %s(%s) failed: %s", getattr(func, "__name__", func), kwargs, exc)
             return None
 
     @staticmethod
@@ -276,8 +462,8 @@ class AkshareProvider(FinancialProvider):
                 close = pd.to_numeric(daily["close"], errors="coerce").dropna()
                 if not close.empty:
                     return float(close.iloc[-1])
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("akshare HK price fetch failed for %s: %s", code, exc)
         return None
 
     @staticmethod
@@ -288,16 +474,14 @@ class AkshareProvider(FinancialProvider):
                 close = pd.to_numeric(daily["close"], errors="coerce").dropna()
                 if not close.empty:
                     return float(close.iloc[-1])
-        except Exception:
-            pass
-        # 尝试历史K线备用
+        except Exception as exc:
+            logger.debug("akshare CN daily price failed for %s: %s", symbol_with_prefix, exc)
         try:
             hist = ak.stock_zh_a_hist(symbol=code, period="daily", adjust="qfq")
             if hist is not None and not hist.empty and "收盘" in hist.columns:
                 close = pd.to_numeric(hist["收盘"], errors="coerce").dropna()
                 if not close.empty:
                     return float(close.iloc[-1])
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("akshare CN hist price failed for %s: %s", code, exc)
         return None
-

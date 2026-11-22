@@ -1,27 +1,30 @@
-# WACC 参数配置 — 定期更新 ERP 等市场参数
-# 数据源：Damodaran (NYU Stern), FRED
+# WACC 市场基准参数配置（单一事实来源 SSOT）
+# 数据来源：Damodaran (NYU Stern), US Treasury / 中债国债收益率
+# 更新日期：2026-09
 
 US:
-  rf_ticker: "^TNX"            # yfinance ticker: US 10-Year Treasury
-  erp: 0.050                   # Damodaran 2024 US Implied ERP
+  rf_ticker: "^TNX"
+  default_rf: 0.042
+  erp: 0.050                   # Damodaran US Implied ERP
   country_risk_premium: 0.0
   size_premium: 0.0
-  default_tax_rate: 0.21       # US federal corporate tax rate
-  beta_benchmark: "^GSPC"      # S&P 500
+  default_tax_rate: 0.21       # US federal statutory corporate tax rate
+  beta_benchmark: "^GSPC"
 
 HK:
-  rf_ticker: "^TNX"            # 暂用美债基准（港元盯住美元）
-  erp: 0.062                   # Damodaran China/HK CRP-adjusted ERP
-  country_risk_premium: 0.007  # China country risk premium
+  rf_ticker: "^TNX"            # 联系汇率制参考美债 10Y 收益率
+  default_rf: 0.042
+  erp: 0.055                   # 成熟市场基线 ERP（与 CRP 分开加总，避免重复计入）
+  country_risk_premium: 0.007  # China/HK country risk premium (合计 6.2%)
   size_premium: 0.0
-  default_tax_rate: 0.165      # HK profits tax rate (标准税率 16.5%)
-  beta_benchmark: "^HSI"       # Hang Seng Index
+  default_tax_rate: 0.165      # HK profits tax statutory rate
+  beta_benchmark: "^HSI"
 
 CN:
-  rf_ticker: "^TNX"            # 默认国内无风险利率 2.1% (中国 10 年期国债)
-  erp: 0.060                   # Damodaran China ERP
-  country_risk_premium: 0.007
+  rf_ticker: ""                # 中国 10 年期国债基准
+  default_rf: 0.021
+  erp: 0.053
+  country_risk_premium: 0.007  # 合计 6.0%
   size_premium: 0.0
-  default_tax_rate: 0.25       # 中国企业所得税标准法定税率 25%
-  beta_benchmark: "000300.SS"  # 沪深300指数
-
+  default_tax_rate: 0.25       # 中国企业所得税法定税率
+  beta_benchmark: "000300.SS"

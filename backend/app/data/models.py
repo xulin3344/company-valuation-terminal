@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Optional
 
 
 @dataclass
@@ -6,17 +7,19 @@ class RawFinancials:
     market: str = ""
     ticker: str = ""
     currency: str = ""
+    quote_currency: str = ""
     unit_scale: float = 1.0
     income: dict = field(default_factory=dict)
     balance: dict = field(default_factory=dict)
-    price: float = None
-    period_labels: list = None
+    price: Optional[float] = None
+    period_labels: Optional[list] = None
     source: str = "manual"
-    # 升级新增字段
     analyst_estimates: dict = field(default_factory=dict)
     sector: str = ""
     industry: str = ""
     market_data: dict = field(default_factory=dict)
+    raw_market_cap: Optional[float] = None
+    adr_ratio: float = 1.0
 
 
 @dataclass
@@ -33,13 +36,18 @@ class StandardFinancials:
     market: str = ""
     ticker: str = ""
     currency: str = ""
+    quote_currency: str = ""
     source: str = "manual"
     periods: list = field(default_factory=list)
     income: dict = field(default_factory=dict)
     balance: dict = field(default_factory=dict)
-    price: float = None
+    price: Optional[float] = None
     derived: list = field(default_factory=list)
-    quality: QualityReport = None
+    quality: Optional[QualityReport] = None
+    sector: str = ""
+    industry: str = ""
+    raw_market_cap: Optional[float] = None
+    adr_ratio: float = 1.0
 
     @property
     def net_debt(self) -> float:

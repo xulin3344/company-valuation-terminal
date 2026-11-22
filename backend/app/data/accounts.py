@@ -5,6 +5,7 @@ INCOME_ACCOUNTS = (
     "selling_expense",
     "admin_expense",
     "rd_expense",
+    "interest_expense",
     "ebit",
     "ebitda",
     "pretax_profit",
@@ -13,6 +14,7 @@ INCOME_ACCOUNTS = (
     "minority_pnl",
     "da",
     "capex",
+    "operating_cash_flow",
     "eps_diluted",
 )
 
@@ -21,5 +23,7 @@ BALANCE_ACCOUNTS = (
     "debt",
     "minority_equity",
     "total_equity",
+    "total_assets",
+    "total_liabilities",
     "shares_diluted",
 )
